@@ -21,6 +21,7 @@ Usage:
   python scripts/paper/demo_inference.py /path/to/ecg.png    # score your own PNG(s)
   python scripts/paper/demo_inference.py --verify 200        # reproduce the paper's dump
 """
+
 import os
 import sys
 
@@ -35,17 +36,22 @@ if REPO_ROOT not in sys.path:
 
 # Importing these registers `dino_v3` and the unified config in the registries.
 sys.path.insert(0, os.environ.get("DINOV3_ROOT", "/volume/dinov3"))
-import dinov3, dinov3.hub.backbones as _bb  # local Meta repo; alias builder for models/dino.py fallback
-import functools; dinov3.dinov3_vitb16 = functools.partial(_bb.dinov3_vitb16, pretrained=False)
-import utils.config.unified_config  # noqa: F401
+import dinov3
+import dinov3.hub.backbones as _bb  # local Meta repo; alias builder for models/dino.py fallback
 import models.dino  # noqa: F401
-from utils.registry import ModelRegistry
 from dataloaders.unified_dataset import UnifiedACS3HeadDataset
+
+import utils.config.unified_config  # noqa: F401
+from utils.registry import ModelRegistry
+
+import functools
+
+dinov3.dinov3_vitb16 = functools.partial(_bb.dinov3_vitb16, pretrained=False)
 
 ACO_DIR = os.environ.get("ACO_MODEL_DIR", "/media/data1/models/DeepECG-PNG/aco_mix50")
 CKPT = f"{ACO_DIR}/best_model.pth"
 BACKBONE = f"{ACO_DIR}/backbone/dinov3_vitb16_pretrain_lvd1689m-73cec8be.pth"
-VESSELS = ["LAD", "RCA", "LCX", "Left_Main"]     # vessel-head output order
+VESSELS = ["LAD", "RCA", "LCX", "Left_Main"]  # vessel-head output order
 DEVICE = "cuda:0" if torch.cuda.is_available() else "cpu"
 IMAGENET_MEAN = [0.485, 0.456, 0.406]
 IMAGENET_STD = [0.229, 0.224, 0.225]
@@ -58,7 +64,7 @@ PNG_DIR = "/media/data1/ravram/DeepECG/ecg_png_parquet"
 DEMO_CASES = [
     (f"{PNG_DIR}/MUSE_20221113_061609_35000.xml.png", "ACO+ / complete (ACCO) / culprit LAD"),
     (f"{PNG_DIR}/MUSE_20221115_013915_93000.xml.png", "ACO+ / complete (ACCO) / culprit RCA"),
-    (f"{PNG_DIR}/0627489_06-28-2023_08-13-54.png",    "ACO- / no coronary disease"),
+    (f"{PNG_DIR}/0627489_06-28-2023_08-13-54.png", "ACO- / no coronary disease"),
 ]
 
 
@@ -69,22 +75,26 @@ def build_model():
     otherwise the adapter tensors in the checkpoint have the wrong shapes and get
     silently dropped by strict=False.
     """
-    model = ModelRegistry.create(
-        "dino_v3",
-        num_classes=1,
-        pretrained=True,
-        variant="vitb16",
-        freeze_backbone=True,
-        use_explora=True,
-        explora_unfrozen_blocks=3,
-        lora_rank=16,
-        lora_alpha=64,
-        lora_dropout=0.1,
-        weights_source="meta",
-        checkpoint_path=BACKBONE,
-        num_location_classes=4,
-        add_acco_head=True,
-    ).to(DEVICE).eval()
+    model = (
+        ModelRegistry.create(
+            "dino_v3",
+            num_classes=1,
+            pretrained=True,
+            variant="vitb16",
+            freeze_backbone=True,
+            use_explora=True,
+            explora_unfrozen_blocks=3,
+            lora_rank=16,
+            lora_alpha=64,
+            lora_dropout=0.1,
+            weights_source="meta",
+            checkpoint_path=BACKBONE,
+            num_location_classes=4,
+            add_acco_head=True,
+        )
+        .to(DEVICE)
+        .eval()
+    )
 
     ck = torch.load(CKPT, map_location=DEVICE, weights_only=False)
     sd = ck.get("model_state_dict", ck.get("model", ck))
@@ -92,8 +102,10 @@ def build_model():
     missing, unexpected = model.load_state_dict(sd, strict=False)
     # `missing` should only ever be frozen-backbone buffers already populated from
     # the pretrained file; a non-empty `unexpected` means an architecture mismatch.
-    print(f"checkpoint: {os.path.basename(CKPT)} | epoch {ck.get('epoch', '?')} | "
-          f"missing {len(missing)} | unexpected {len(unexpected)}")
+    print(
+        f"checkpoint: {os.path.basename(CKPT)} | epoch {ck.get('epoch', '?')} | "
+        f"missing {len(missing)} | unexpected {len(unexpected)}"
+    )
     assert not unexpected, f"architecture mismatch, unexpected keys: {unexpected[:5]}"
     return model
 
@@ -109,10 +121,18 @@ def predict(png_paths):
         df[v] = 0.0
 
     ds = UnifiedACS3HeadDataset(
-        df, image_column="png_path", acs_column="ACO", acco_column="ACCO",
-        vessel_columns=VESSELS, use_utils_image_loader=True, resize=224,
-        normalize=True, mean=IMAGENET_MEAN, std=IMAGENET_STD,
-        color_mode="rgb", rand_augment=False,
+        df,
+        image_column="png_path",
+        acs_column="ACO",
+        acco_column="ACCO",
+        vessel_columns=VESSELS,
+        use_utils_image_loader=True,
+        resize=224,
+        normalize=True,
+        mean=IMAGENET_MEAN,
+        std=IMAGENET_STD,
+        color_mode="rgb",
+        rand_augment=False,
     )
     loader = DataLoader(ds, batch_size=16, shuffle=False, num_workers=2)
 
@@ -166,16 +186,14 @@ def verify(n=64):
     assert len(test) == len(saved), "split/preds row counts differ"
 
     fresh = predict(test["png_path"].head(n).tolist())
-    pairs = [("P_ACO", "aco_pred"), ("P_ACCO", "acco_pred")] + \
-            [(f"P_{v}", f"pred_{v}") for v in VESSELS]
+    pairs = [("P_ACO", "aco_pred"), ("P_ACCO", "acco_pred")] + [(f"P_{v}", f"pred_{v}") for v in VESSELS]
     print(f"\nverifying {n} held-out test ECGs against {os.path.basename(SAVED_PREDS)}")
     worst = 0.0
     for new_col, old_col in pairs:
-        d = (fresh[new_col].values - saved[old_col].values[:n])
+        d = fresh[new_col].values - saved[old_col].values[:n]
         worst = max(worst, abs(d).max())
         print(f"  {old_col:<16} max|delta| = {abs(d).max():.3e}")
-    print(f"  -> overall max|delta| = {worst:.3e} "
-          f"({'MATCH' if worst < 1e-4 else 'MISMATCH'})")
+    print(f"  -> overall max|delta| = {worst:.3e} " f"({'MATCH' if worst < 1e-4 else 'MISMATCH'})")
 
 
 def main():
