@@ -21,3 +21,4 @@ plotly
 ipywidgets
 opencv-python
 torch-tps
+deepecg-preprocess @ git+https://github.com/HeartWise-AI/DeepECG_Preprocess.git@main
