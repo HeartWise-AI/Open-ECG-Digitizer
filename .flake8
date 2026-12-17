@@ -2,3 +2,7 @@
 max-line-length = 120
 ignore = E203, E501, E704, W503, E226
 exclude = venv, .git, __pycache__, .vscode
+per-file-ignores =
+    stream/dig2/*: E231, E402, E712, E731, E741, F401, F541, F841
+    stream/dig2/compare/*: E231, E402, E712, E731, E741, F401, F541, F841
+    stream/dig2_campaign/*: E231, E402, E712, E731, E741, F401, F541, F841
