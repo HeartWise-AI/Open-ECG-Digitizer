@@ -17,7 +17,7 @@ from scipy.signal import find_peaks, butter, filtfilt
 L = ["I","II","III","aVR","aVL","aVF","V1","V2","V3","V4","V5","V6"]
 FS = 250
 R = sys.argv[1] if len(sys.argv) > 1 else "/media/data1/datasets/STR-AI-ECG-ALBERTA/pipeline_v1"
-OUT = os.path.join(R, "st"); os.makedirs(OUT, exist_ok=True)
+OUT = os.path.join(R, os.environ.get("ST_OUT", "st")); os.makedirs(OUT, exist_ok=True)
 B, A = butter(2, [0.5 / (FS / 2), 40 / (FS / 2)], btype="band")
 PRE, POST = int(0.30 * FS), int(0.50 * FS)
 
@@ -77,6 +77,28 @@ def measure(x):
             iso = med[i][k0:k0 + w].mean()
             rec[f"ST_{l}"] = float(med[i][st60].mean() - iso)
             rec[f"STJ_{l}"] = float(med[i][j] - iso)
+    # v2 (CVC core-lab definition): ST at the J point against the TP segment, beat by beat, median over beats.
+    # TP window of beat p = [previous R + QT_est + 40 ms, R - 200 ms], QT_est = 0.40 * sqrt(RR) (Bazett, QTc 400 ms);
+    # isoelectric = flattest 40 ms of that window (mean |slope|). Beats need the lead printed from the TP window to J.
+    # If no beat qualifies (short TP at fast rates, short printed window) the lead falls back to the PR reference.
+    jo = j - PRE
+    t0 = int((0.40 * np.sqrt(rr) + 0.04) * FS); t1 = int(0.20 * FS); w4 = int(0.04 * FS)
+    n_tp = 0
+    for i, l in enumerate(L):
+        if i not in med: continue
+        vals = []
+        for a, p in zip(pk[:-1], pk[1:]):
+            lo, hi = a + t0, p - t1
+            if hi - lo < w4 or p + jo >= x.shape[1] or not masks[i][lo:p + jo + 1].all(): continue
+            seg = x[i][lo:hi]
+            g = np.abs(np.gradient(seg))
+            k = int(np.argmin(np.convolve(g, np.ones(w4) / w4, "valid")))
+            vals.append(x[i][p + jo] - seg[k:k + w4].mean())
+        if vals:
+            rec[f"STJTP_{l}"] = float(np.median(vals)); rec[f"TPbeats_{l}"] = len(vals); n_tp += 1
+        else:
+            rec[f"STJTP_{l}"] = rec[f"STJ_{l}"]; rec[f"TPbeats_{l}"] = 0
+    rec["n_leads_tp"] = n_tp
     return rec
 
 

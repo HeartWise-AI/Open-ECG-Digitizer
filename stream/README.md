@@ -44,7 +44,14 @@ B-D for one shard: `run_stage_bcd.sh <shard> <gpu>`. Everything: `run_all.sh "0 
 
 ## Known gaps (2026-12-17)
 
-- `st_measure.py` v1 uses the PR segment as isoelectric reference and reports ST60 (`ST_`) and ST at J (`STJ_`) in mV.
-  The CVC SAP needs ST at the J point against the TP segment, in mm (x10). To change before the CVC transfer.
+- `st_measure.py` reports ST60 (`ST_`) and ST at J (`STJ_`) against the PR segment (v1), and since 2026-12-17 ST at the
+  J point against the TP segment (`STJTP_`, beat by beat, median over beats; PR fallback when no TP window, `TPbeats_`=0),
+  all in mV. `ST_OUT=st_v2 st_measure.py <dir>` writes the v2 table; v1 columns are unchanged (checked byte-identical).
+  On STREAM, 93% of measured leads get a TP reference; TP minus PR differs by >0.5 mm in 26% of leads.
+- `cvc_export.py <dir>` writes `cvc_export/DeepECG_STREAM_ST_readings_CVC_layout.csv`: CVC CRF variable names
+  (`sti_b` ... `stv6_1`, `stnot_*`, `nodata_*`) in mm, plus AI-only columns (`ai_*`). Per SAP v1.1 the CVC computes the
+  endpoints; the `ai_sumstd_*` / `ai_worstlead_*` columns are a cross-check only.
+- Lead coverage: median 7-8 of 12 leads read per ECG; 19% of baseline ECGs have no lead read. Not sent to CVC yet
+  (2026-12-17): we asked for core-lab per-lead reads on the protocol 70/15/15 split to fine-tune first.
 - Median 9 of 12 leads measured per ECG; the SAP sum over 12 leads needs a rule for missing leads.
 - `PLAN_v2.md` is the original plan (2026-11).
